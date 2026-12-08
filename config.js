@@ -4,6 +4,6 @@
 // הנתונים מוגנים על ידי ההרשאות (RLS) שבקובץ supabase.sql.
 // לעולם אל תשים כאן את מפתח ה־service_role / secret.
 window.TT_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: ''
+  supabaseUrl: 'https://svlhzjdrlljnbhluefmo.supabase.co',
+  supabaseKey: 'sb_publishable_-ziXYAY6Q079eYtVZtU8RQ_z6_rhcgf'
 };
