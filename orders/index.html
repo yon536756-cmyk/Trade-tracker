@@ -151,7 +151,7 @@ dialog::backdrop{background:rgb(8 14 10/.55)}
     </div>
     <div class="mt"><h2>סיכום פריטים שהוזמנו</h2><div class="scroll" id="dItems"></div></div>
     <div class="grid2 mt">
-      <div><h2>פילוח כשרות</h2><div id="dKash"></div></div>
+      <div><h2>סטים לפי כשרות</h2><div id="dKash"></div></div>
       <div><h2>אתרוגים, הדסים ונרתיקים</h2><div id="dMix"></div></div>
     </div>
     <div class="mt"><div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;margin-inline-end:auto">הזמנות אחרונות</h2><a class="btn sm" href="#orders">כל ההזמנות</a></div><div class="scroll" id="dRecent" style="margin-top:10px"></div></div>
@@ -307,7 +307,7 @@ $('#logout').onclick=async()=>{await sb.auth.signOut();uid0=null;S.order=[];S.le
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sb&&uid0&&S.mode==='cloud'&&!$('#dlg').open)loadCloud()});
 
 /* ---------- derived data ---------- */
-const yearOf=r=>{const d=new Date(r.order_date||r.created_date||r.date||Date.now());return isNaN(d)?new Date().getFullYear():d.getFullYear()};
+const yearOf=r=>{if(r.season)return +r.season;const d=new Date(r.order_date||r.created_date||r.date||Date.now());return isNaN(d)?new Date().getFullYear():d.getFullYear()};
 const itemsSum=o=>(o.items||[]).reduce((s,i)=>s+(+i.quantity||0)*(+i.price||0),0);
 const total=o=>{const s=itemsSum(o);return s?s+(o.delivery_method==='delivery'?FEE:0):(+o.total_price||0)};
 const qtyOf=o=>(o.items||[]).reduce((s,i)=>s+(+i.quantity||0),0);
@@ -318,8 +318,9 @@ const waNum=p=>{let d=phoneDigits(p);if(d.startsWith('0'))d='972'+d.slice(1);ret
 const waLink=(p,text)=>{const d=waNum(p);return d.length<9?'':`https://wa.me/${d}${text?'?text='+encodeURIComponent(text):''}`};
 const waA=(p,label)=>{const l=waLink(p);return l?`<a class="wa n" href="${l}" target="_blank" rel="noopener" data-stop>${esc(label||p)}</a>`:esc(p||'')};
 // which stock line an ordered item draws from. A set takes a citron and a lulav.
+const kashOf=(it,o)=>{const d=String(it.description||'');return/מן המהדרין/.test(d)?'mehadrin_min_hamehadrin':/מהדרין א/.test(d)?'mehadrin_alef':/מהודר|מהדרין/.test(d)?'mehadrin':/כשר/.test(d)?'kosher':o.kashrus_type||'kosher'};
 function demandKeys(it,o){
-  const d=String(it.description||''),k=o.kashrus_type||'kosher',out=[];
+  const d=String(it.description||''),k=kashOf(it,o),out=[];
   if(/סט/.test(d)){out.push('citron|'+(o.citron_type||'regular')+'|'+k,'lulav||'+k)}
   else if(/אתרוג/.test(d))out.push('citron|'+(o.citron_type||'regular')+'|'+k);
   else if(/לולב/.test(d))out.push('lulav||'+k);
@@ -327,8 +328,8 @@ function demandKeys(it,o){
   else if(/ערבה/.test(d))out.push('arava||');
   return out;
 }
-const invKey=r=>r.item_type==='citron'?'citron|'+(r.subtype||'regular')+'|'+(r.kashrus_level||'kosher'):r.item_type==='lulav'?'lulav||'+(r.kashrus_level||'kosher'):r.item_type==='hadas'?'hadas|'+(r.hadas_grade||'alef')+'|'+(r.kashrus_level||'kosher'):r.item_type==='arava'?'arava||':'case|'+(r.subtype||'long_lulav')+'|';
-function keyLabel(k){const[t,s,l]=k.split('|');const sub=t==='citron'?CIT[s]:t==='hadas'?HAD[s]:t==='case'?CASE[s]:'';const name=t==='case'?(sub||'נרתיק'):TYPE[t]+(sub?' '+sub:'');return name+(l?' · '+(KASH[l]||l):'')}
+const invKey=r=>r.item_type==='citron'?'citron|'+(r.subtype||'regular')+'|'+(r.kashrus_level||'kosher'):r.item_type==='lulav'?'lulav||'+(r.kashrus_level||'kosher'):r.item_type==='hadas'?'hadas|'+(r.hadas_grade||'alef')+'|'+(r.kashrus_level||'kosher'):r.item_type==='arava'?'arava||':'case|'+(r.subtype||'')+'|';
+function keyLabel(k){const[t,s,l]=k.split('|');const sub=t==='citron'?CIT[s]:t==='hadas'?HAD[s]:t==='case'?CASE[s]:'';const name=t==='case'?(sub||'נרתיק, סוג לא צוין'):TYPE[t]+(sub?' '+sub:'');return name+(l?' · '+(KASH[l]||l):'')}
 function demand(orders,done){const m={};for(const o of orders){if(DONE.has(o.status)!==done)continue;
   for(const it of o.items||[])for(const k of demandKeys(it,o))m[k]=(m[k]||0)+(+it.quantity||0);
   if(o.with_case){const sets=(o.items||[]).filter(i=>/סט/.test(i.description||'')).reduce((s,i)=>s+(+i.quantity||0),0)||qtyOf(o);m['case|long_lulav|']=(m['case|long_lulav|']||0)+sets}}
@@ -382,11 +383,11 @@ function rDash(){
   const rev=O.reduce((s,o)=>s+total(o),0),owed=O.filter(o=>o.status==='ordered_unpaid').reduce((s,o)=>s+total(o),0);
   const unpaid=O.filter(o=>o.status==='ordered_unpaid').length,ready=O.filter(o=>o.status==='paid').length,done=O.filter(o=>DONE.has(o.status)).length;
   const dlv=O.filter(o=>o.delivery_method==='delivery'&&o.status!=='delivered').length,leads=L.filter(l=>!LCLOSED.has(l.status)).length;
-  const st=stock(),short=st.filter(x=>x.avail<0).length;
+  const st=stock(),short=st.filter(x=>x.res>0&&x.avail<0).length;
   $('#dTitle').textContent=O.length?`${O.length} הזמנות בעונת ${S.year}`:`עונת ${S.year}: עוד אין הזמנות`;
   $('#dSub').textContent=O.length?`${done} כבר נמסרו או נאספו, ${O.length-done} עוד פתוחות. ${unpaid?`${unpaid} עוד לא שולמו.`:'כולן שולמו.'}`:'הוסף הזמנה ראשונה, או ייבא את ההזמנות מ־Base44 בעמוד ההזמנות.';
   $('#dKpis').innerHTML=kpi('סה״כ הכנסות',money(rev))+kpi('ממתין לתשלום',money(owed),'#orders',owed?'bad':'')+kpi('לא שולמו',num(unpaid),'#orders')+kpi('שולמו, ממתינות למסירה',num(ready),'#orders')
-    +kpi('הושלמו',num(done))+kpi('משלוחים לביצוע',num(dlv),'#delivery')+kpi('לידים פעילים',num(leads),'#leads')+kpi('פריטים חסרים במלאי',num(short),'#inv',short?'bad':'');
+    +kpi('הושלמו',num(done))+kpi('משלוחים לביצוע',num(dlv),'#delivery')+kpi('לידים פעילים',num(leads),'#leads')+kpi('חוסר במלאי להזמנות פתוחות',num(short),'#inv',short?'bad':'');
   const P=S.order.filter(o=>yearOf(o)===S.year-1);
   if(P.length){
     const cust=a=>new Set(a.map(custKey)),cN=cust(O),cP=cust(P),ret=[...cN].filter(k=>cP.has(k)).length;
@@ -397,8 +398,8 @@ function rDash(){
     $('#dYoy').innerHTML=`<h2 style="margin:26px 0 0;font-size:18px">לעומת עונת ${S.year-1}</h2><div class="kpis" style="margin-top:10px">${kpi('הזמנות (שנה שעברה: '+P.length+')',num(O.length)+d(O.length,P.length))+kpi('הכנסות (שנה שעברה: ₪'+Math.round(revP).toLocaleString('he-IL')+')',money(rev)+d(rev,revP))
       +kpi('לקוחות (שנה שעברה: '+cP.size+')',num(cN.size)+d(cN.size,cP.size))+kpi('הזמנה ממוצעת',money(avg(O))+d(avg(O),avg(P)))
       +kpi(`לקוחות שחזרו מתוך ${cP.size} של שנה שעברה`,num(ret)+`<span class="delta" style="color:var(--bMute)">${cP.size?Math.round(ret/cP.size*100):0}%</span>`,'#customers')+kpi('לקוחות חדשים העונה',num(cN.size-ret))
-      +(cN$||cP$?kpi('רווח גולמי (הכנסות פחות עלות סחורה)',money(rev-cN$)+d(rev-cN$,revP-cP$)):'')
-      +(isNow?kpi(`עד ${fdate(today()).slice(0,-3)} בשנה שעברה היו`,num(pace)+' <span class="delta" style="color:var(--bMute)">הזמנות</span>'):'')}</div>`;
+      +(cN$?kpi('רווח גולמי (הכנסות פחות עלות סחורה)',money(rev-cN$)+(cP$?d(rev-cN$,revP-cP$):'')):'')
+      +(isNow&&pace<P.length?kpi(`עד ${fdate(today()).slice(0,-3)} בשנה שעברה היו`,num(pace)+' <span class="delta" style="color:var(--bMute)">הזמנות</span>'):'')}</div>`;
   }else $('#dYoy').innerHTML='';
   const due=L.filter(l=>!LCLOSED.has(l.status)&&l.follow_up_date&&l.follow_up_date.slice(0,10)<=today());
   const todo=[];
@@ -406,7 +407,7 @@ function rDash(){
   if(ready)todo.push(`<a href="#orders" data-go-st="paid">${ready} הזמנות שולמו וממתינות למסירה או איסוף</a>`);
   if(dlv)todo.push(`<a href="#delivery">${dlv} משלוחים עוד לא בוצעו</a>`);
   if(due.length)todo.push(`<a href="#leads">${due.length} לידים שהגיע מועד המעקב שלהם: ${esc(due.slice(0,3).map(l=>l.customer_name).join(', '))}${due.length>3?'…':''}</a>`);
-  for(const x of st.filter(x=>x.avail<0))todo.push(`<a href="#inv" class="bad">חסרים ${-x.avail} ${esc(x.label)}</a>`);
+  for(const x of st.filter(x=>x.res>0&&x.avail<0))todo.push(`<a href="#inv" class="bad">חסרים ${Math.min(x.res,-x.avail)} ${esc(x.label)} להזמנות פתוחות</a>`);
   $('#dTodo').innerHTML=todo.length?`<ul class="todo" style="margin:0;padding-inline-start:20px;display:grid;gap:8px">${todo.map(t=>'<li>'+t+'</li>').join('')}</ul>`:'<p class="muted">הכל מטופל. אין הזמנות פתוחות, משלוחים או מעקבים שממתינים.</p>';
   const days={};for(const o of O){const d=String(o.order_date||o.created_date||'').slice(0,10);if(d)days[d]=(days[d]||0)+1}
   const dk=Object.keys(days).sort(),mx=Math.max(1,...Object.values(days));
@@ -416,7 +417,8 @@ function rDash(){
   for(const k of Object.keys(lastQ))if(!it[k])it[k]={q:0,n:new Set(),r:0};const ir=Object.entries(it).sort((a,b)=>b[1].q-a[1].q||(lastQ[b[0]]||0)-(lastQ[a[0]]||0));const hasL=Object.keys(lastQ).length;
   $('#dItems').innerHTML=ir.length?`<table class="stack"><thead><tr><th>פריט</th><th class="num">כמות</th><th class="num">הזמנות</th><th class="num">הכנסות</th><th class="num">מחיר ממוצע</th>${hasL?`<th class="num">כמות ב־${S.year-1}</th>`:''}</tr></thead><tbody>${ir.map(([k,x])=>`<tr><td>${esc(k)}</td><td class="num">${num(x.q)}</td><td class="num">${num(x.n.size)}</td><td class="num">${money(x.r)}</td><td class="num">${x.q?money(x.r/x.q):''}</td>${hasL?`<td class="num muted">${lastQ[k]?num(lastQ[k]):''}</td>`:''}</tr>`).join('')}<tr><td><b>סה״כ</b></td><td class="num"><b>${num(ir.reduce((s,[,x])=>s+x.q,0))}</b></td><td class="num">${num(O.length)}</td><td class="num"><b>${money(ir.reduce((s,[,x])=>s+x.r,0))}</b></td><td></td>${hasL?`<td class="num muted">${num(Object.values(lastQ).reduce((a,b)=>a+b,0))}</td>`:''}</tr></tbody></table>`:'<p class="muted">אין הזמנות עדיין.</p>';
   const grp=(f,map)=>{const m={};for(const o of O){const k=o[f]?map[o[f]]||o[f]:'לא צוין';m[k]=m[k]||[0,0];m[k][0]++;m[k][1]+=total(o)}return Object.entries(m).sort((a,b)=>b[1][0]-a[1][0])};
-  $('#dKash').innerHTML=barList(grp('kashrus_type',KASH).map(([k,[n,r]])=>[k,n,'· '+money(r)]));
+  const km={};for(const o of O)for(const i of o.items||[]){if(!/סט/.test(i.description||''))continue;const k=KASH[kashOf(i,o)];km[k]=km[k]||[0,0];km[k][0]+=+i.quantity||0;km[k][1]+=(+i.quantity||0)*(+i.price||0)}
+  $('#dKash').innerHTML=barList(Object.entries(km).sort((a,b)=>b[1][0]-a[1][0]).map(([k,[n,r]])=>['סט '+k,n,'· '+money(r)]))+'<p class="hint">מספר הסטים לפי רמת כשרות, וההכנסות מהם.</p>';
   const withCase=O.filter(o=>o.with_case).length;
   $('#dMix').innerHTML=barList([...grp('citron_type',CIT).map(([k,[n]])=>['אתרוג '+k,n]),...grp('hadas_type',HAD).map(([k,[n]])=>['הדס '+k,n]),['עם נרתיק',withCase],['בלי נרתיק',O.length-withCase]]);
   const rec=[...O].sort((a,b)=>String(b.created_date||b.order_date).localeCompare(String(a.created_date||a.order_date))).slice(0,6);
@@ -457,7 +459,7 @@ function orderForm(o,fromLead){
   <datalist id="presets">${PRESETS.map(p=>`<option value="${esc(p)}">`).join('')}</datalist></fieldset>
   <fieldset><legend>איכות</legend><div class="fg">
     <div><label for="o_kash">כשרות</label><select id="o_kash">${opts(KASH,'לא צוין')}</select></div>
-    <div><label for="o_cit">סוג אתרוג</label><select id="o_cit">${opts({regular:CIT.regular,yemenite:CIT.yemenite,moroccan:CIT.moroccan},'לא צוין')}</select></div>
+    <div><label for="o_cit">סוג אתרוג</label><select id="o_cit">${opts(CIT,'לא צוין')}</select></div>
     <div><label for="o_had">סוג הדס</label><select id="o_had">${opts(HAD,'לא צוין')}</select></div>
     <div><label for="o_case">נרתיק</label><select id="o_case"><option value="">ללא נרתיק</option><option value="1">עם נרתיק</option></select></div>
   </div></fieldset>
@@ -611,10 +613,10 @@ function leadForm(l){
 function rInv(){
   const st=stock(),I=season(S.inv),O=season(S.order);
   const cost=I.reduce((s,r)=>s+(+(r.initial_quantity??r.quantity)||0)*(+r.unit_cost||0),0),rev=O.reduce((s,o)=>s+total(o),0);
-  $('#iKpis').innerHTML=kpi('עלות הסחורה',money(cost))+kpi('הכנסות העונה',money(rev))+kpi('רווח גולמי',money(rev-cost),'',rev-cost<0?'bad':'ok')+kpi('שורות חסרות',num(st.filter(x=>x.avail<0).length),'',st.some(x=>x.avail<0)?'bad':'');
-  const short=st.filter(x=>x.avail<0),low=st.filter(x=>x.avail>=0&&x.avail<=5&&x.recv>0);
+  const short=st.filter(x=>x.res>0&&x.avail<0),low=st.filter(x=>x.avail>=0&&x.avail<=5&&x.recv>0&&x.res>0);
+  $('#iKpis').innerHTML=kpi('עלות הסחורה (רק שורות עם עלות ליחידה)',money(cost))+kpi('הכנסות העונה',money(rev))+kpi('רווח גולמי',money(rev-cost),'',rev-cost<0?'bad':'ok')+kpi('חוסר להזמנות פתוחות',num(short.length),'',short.length?'bad':'');
   $('#iAlerts').innerHTML=short.length||low.length?`<div class="card mt" style="margin-top:18px">${short.length?`<b class="bad">חסר במלאי:</b> ${short.map(x=>esc(x.label)+' ('+(-x.avail)+')').join(' · ')}<br>`:''}${low.length?`<b class="warnc">כמעט נגמר (5 או פחות):</b> ${low.map(x=>esc(x.label)+' ('+x.avail+')').join(' · ')}`:''}</div>`:'';
-  $('#iTable').innerHTML=st.length?`<table class="stack"><thead><tr><th>פריט</th><th class="num">התקבל</th><th class="num">נמסר</th><th class="num">במלאי כרגע</th><th class="num">שמור להזמנות</th><th class="num">זמין למכירה</th></tr></thead><tbody>${st.map(x=>`<tr><td>${esc(x.label)}</td><td class="num">${num(x.recv)}</td><td class="num">${num(x.sold)}</td><td class="num">${num(x.have)}</td><td class="num">${num(x.res)}</td><td class="num"><b class="${x.avail<0?'bad':x.avail<=5?'warnc':'ok'}">${num(x.avail)}</b></td></tr>`).join('')}</tbody></table><p class="hint">סט נספר כאתרוג אחד ולולב אחד. הזמנה עם נרתיק נספרת כנרתיק ארוך לכל סט. הדסים וערבות נספרים רק כשהם מוזמנים בנפרד.</p>`
+  $('#iTable').innerHTML=st.length?`<table class="stack"><thead><tr><th>פריט</th><th class="num">התקבל</th><th class="num">נמסר</th><th class="num">במלאי כרגע</th><th class="num">שמור להזמנות</th><th class="num">זמין למכירה</th></tr></thead><tbody>${st.map(x=>`<tr><td>${esc(x.label)}</td><td class="num">${num(x.recv)}</td><td class="num">${num(x.sold)}</td><td class="num">${num(x.have)}</td><td class="num">${num(x.res)}</td><td class="num"><b class="${x.avail<0?'bad':x.avail<=5?'warnc':'ok'}">${num(x.avail)}</b></td></tr>`).join('')}</tbody></table><p class="hint">מספר שלילי ב"זמין" אומר שנמסר או הוזמן יותר ממה שנרשם שהתקבל. בדרך כלל זה סימן שקבלת הסחורה לא נרשמה. סט נספר כאתרוג אחד ולולב אחד. הזמנה עם נרתיק נספרת כנרתיק ארוך לכל סט. הדסים וערבות נספרים רק כשהם מוזמנים בנפרד.</p>`
     :empty('עוד לא נרשמה סחורה בעונה הזו.','<button class="btn pri" data-new-inv>+ קבלת סחורה</button><button class="btn" data-imp="inv">ייבוא מ־CSV</button>');
   const target=+(S.set.target??300);$('#iTarget').value=target;
   const sumT=t=>I.filter(r=>r.item_type===t[0]&&(!t[1]||r.subtype===t[1])).reduce((s,r)=>s+(+(r.initial_quantity??r.quantity)||0),0);
@@ -646,7 +648,7 @@ function invForm(r){
     const d=$('#i_date').value;
     const n={...(r||{}),id:r?r.id:uid(),item_type:t,subtype:t==='citron'?$('#i_cit').value:t==='lulav'?$('#i_lul').value:t==='case'?$('#i_case').value:'',pitom:t==='citron'?$('#i_pit').value:'',hadas_grade:t==='hadas'?$('#i_had').value:'',
       kashrus_level:['citron','lulav','hadas'].includes(t)?$('#i_kash').value:'kosher',initial_quantity:+q,quantity:+q,reserved_quantity:0,unit_cost:+$('#i_cost').value||0,supplier:$('#i_sup').value.trim(),notes:$('#i_notes').value.trim(),
-      created_date:d?(r&&String(r.created_date||'').slice(0,10)===d?r.created_date:d+'T12:00:00.000Z'):nowIso()};
+      created_date:d?(r&&String(r.created_date||'').slice(0,10)===d?r.created_date:d+'T12:00:00.000Z'):nowIso(),season:r&&r.season||S.year};
     dlg.close();await put('inv',n);toast('נשמר')};
   if(r)$('#i_del').onclick=async()=>{if(!confirm('למחוק את הקבלה?'))return;dlg.close();const b=clean(r);await delMany('inv',[r.id]);toast('נמחק','ביטול',()=>put('inv',b))};
   if(!dlg.open)dlg.showModal();
@@ -684,9 +686,9 @@ function rowToRec(kind,H,r){
   const o={},al=ALIAS[kind]||{};
   H.forEach((h,i)=>{const k=Object.keys(al).find(f=>al[f].includes(h))||h;const v=val(r[i]);if(v!==undefined&&o[k]===undefined)o[k]=v});
   if(kind==='order'){
-    if(!Array.isArray(o.items)){o.items=o.description?[{description:String(o.description),quantity:+o.quantity||1,price:+o.price||+o.total_price||0}]:[]}
+    if(!Array.isArray(o.items)||!o.items.length){if(!o.description&&o.order_description)o.description=o.order_description;o.items=o.description?[{description:String(o.description),quantity:+o.quantity||1,price:+o.price||+o.total_price||0}]:[]}
     if(typeof o.items==='string'){try{o.items=JSON.parse(o.items)}catch(e){o.items=[]}}
-    delete o.description;delete o.price;delete o.quantity;
+    delete o.description;delete o.price;delete o.quantity;if(o.status==='pending')o.status='ordered_unpaid';
     o.status=fromLabel({...ST,ordered_unpaid:'הוזמן - טרם שולם'},o.status)||'ordered_unpaid';if(!ST[o.status])o.status=/שולם/.test(o.status)?'paid':/נמסר/.test(o.status)?'delivered':/נאסף/.test(o.status)?'picked_up':'ordered_unpaid';
     o.kashrus_type=fromLabel({...KASH,mehadrin_min_hamehadrin:'מהדרין מן המהדרין'},o.kashrus_type);o.citron_type=fromLabel(CIT,o.citron_type);o.hadas_type=fromLabel({ambatya:'אמבטיה',alef:'א',bet:'ב',gimel:'ג'},o.hadas_type);
     o.with_case=o.with_case===true||/^(כן|yes|1|true)$/i.test(String(o.with_case??''));
@@ -694,9 +696,12 @@ function rowToRec(kind,H,r){
     if(o.order_date)o.order_date=normDate(o.order_date)||o.order_date;
     if(!o.customer_name&&!o.items.length)return null;
   }else if(kind==='lead'){o.status=fromLabel(LST,o.status)||'new';o.source=fromLabel(SRC,o.source);o.priority=fromLabel(PRI,o.priority)||'medium';if(!o.customer_name&&!o.customer_phone)return null}
-  else if(kind==='inv'){if(!o.item_type)return null;o.item_type=fromLabel(TYPE,o.item_type)}
+  else if(kind==='inv'){if(!o.item_type)return null;o.item_type=fromLabel(TYPE,o.item_type);
+    // Base44 reused the same stock rows every year, so the season is when the row was last counted, not when it was created
+    if(!o.season)o.season=new Date(o.last_updated||o.updated_date||o.created_date||Date.now()).getFullYear()}
   for(const k of['customer_phone','entrance_code'])if(o[k]!=null)o[k]=String(o[k]);
   if(o.customer_phone&&/^5\d{8}$/.test(o.customer_phone))o.customer_phone='0'+o.customer_phone;
+  delete o.created_by_id;delete o.is_sample;
   const id=String(o.id||'').replace(/[^\w-]/g,'').slice(0,100);o.id=id||hash(kind+r.join('|'));
   if(!o.created_date)o.created_date=o.order_date?normDate(o.order_date)+'T12:00:00.000Z':nowIso();
   return o;
